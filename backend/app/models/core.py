@@ -45,3 +45,20 @@ class JobPhase(Base):
     crew_name = Column(String(120), nullable=True)
 
     job = relationship("Job", back_populates="phases")
+
+from sqlalchemy import Text
+from sqlalchemy import TIMESTAMP
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import relationship
+
+class Photo(Base):
+    __tablename__ = "photos"
+    id = Column(Integer, primary_key=True)
+    phase_id = Column(Integer, ForeignKey("job_phases.id", ondelete="CASCADE"), nullable=False)
+    path = Column(String(1024), nullable=False)       # local filesystem path
+    url = Column(String(1024), nullable=False)        # public-ish URL via StaticFiles
+    kind = Column(String(50), nullable=False, default="SITE")  # e.g., SITE/BEFORE/AFTER
+    taken_ts = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+    phase = relationship("JobPhase", backref="photos")
