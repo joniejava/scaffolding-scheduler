@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import MapJobs from "./components/MapJobs";
+import { API } from "./lib/api";
 
 type Job = { id: number; title: string; customer_name?: string | null; site_address?: string | null; created_at?: string };
 type Phase = { id: number; job_id: number; type: string; status: string; start?: string; end?: string; crew_name?: string };
-
-const API: string = (import.meta.env.VITE_API_BASE as string) || "http://127.0.0.1:8001";
+function iso(d: Date) {
+  const z = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:00`;
+}
 
 function p2(n: number) { return String(n).padStart(2, "0"); }
 function isoLocal(d: Date) {
@@ -12,6 +15,51 @@ function isoLocal(d: Date) {
 }
 
 export default function App() {
+
+  async function createJob() {
+  try {
+    // 1) Create the job
+    const jobPayload = {
+      title: "Walton Rd — Facade",
+      customer_name: "Local Client",
+      site_address: "7 Walton Road, Macclesfield SK10 2EF",
+    };
+    const r1 = await fetch(`${API}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(jobPayload),
+    });
+    if (!r1.ok) throw new Error(`Create job failed: ${r1.status} ${await r1.text()}`);
+    const { id: job_id } = await r1.json();
+
+    // 2) Add a phase for today 08:00–12:00
+    const start = new Date();
+    start.setHours(8, 0, 0, 0);
+    const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
+
+    const phasePayload = {
+      type: "ERECT",
+      status: "SCHEDULED",
+      start_dt: iso(start),
+      end_dt: iso(end),
+      crew_name: "Crew A",
+    };
+    const r2 = await fetch(`${API}/jobs/${job_id}/phases`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(phasePayload),
+    });
+    if (!r2.ok) throw new Error(`Add phase failed: ${r2.status} ${await r2.text()}`);
+
+    // 3) Tell the map to reload markers
+    window.dispatchEvent(new Event("map:reload"));
+    setMsg("Job + phase created ✓");
+  } catch (e: any) {
+    console.error(e);
+    setMsg(e.message || "Create job error");
+  }
+}
+
   const [health, setHealth] = useState("checking…");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [phases, setPhases] = useState<Phase[]>([]);
@@ -90,7 +138,7 @@ export default function App() {
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button onClick={refreshAll} disabled={busy}>Refresh</button>
-        <button onClick={createJob} disabled={busy}>Create Job</button>
+        <button onClick={createJob}>Create Job</button>
         <button onClick={addPhaseToLastJob} disabled={busy || jobs.length === 0}>Add Phase to Last Job</button>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <input type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] ?? null)} />
@@ -101,7 +149,13 @@ export default function App() {
       {msg && <div style={{ marginTop: 8, color: msg.includes("failed") ? "crimson" : "green" }}>{msg}</div>}
 
       <div style={{ marginTop: 16 }}>
-        <MapJobs />
+        <div style={{ display: "flex", gap: 8, margin: "8px 0" }}>
+  <button onClick={() => window.dispatchEvent(new Event("map:reload"))}>Refresh</button>
+  <button onClick={createJob}>Create Job</button>
+  {msg && <span style={{ opacity: 0.7 }}>{msg}</span>}
+</div>
+
+	<MapJobs />
       </div>
     </div>
   );

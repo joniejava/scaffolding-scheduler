@@ -1,51 +1,88 @@
+# app/routers/jobs.py
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Body
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from typing import Optional, List
+from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from app.db import get_session
-from app.models.core import Job
+from app.models import Job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
-# ----- Pydantic models -----
-class JobIn(BaseModel):
-    title: str = "High St."
-    customer_name: str | None = "Acme"
-    site_address: str | None = "12 High St"
+# ---------- Schemas ----------
+class JobCreate(BaseModel):
+    title: str
+    customer_name: Optional[str] = None
+    site_address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    customer_phone: Optional[str] = None
+    customer_email: Optional[str] = None
+    customer_id: Optional[int] = None  # optional FK if you add Customers table
 
 
-# ----- Endpoints -----
-@router.get("")
-async def list_jobs(session: AsyncSession = Depends(get_session)):
-    rows = (await session.execute(select(Job))).scalars().all()
-    return [
-        {
-            "id": r.id,
-            "title": r.title,
-            "customer_name": getattr(r, "customer_name", None),
-            "site_address": r.site_address,
-            "created_at": r.created_at,
-        }
-        for r in rows
-    ]
+class JobOut(BaseModel):
+    id: int
+    title: str
+    customer_name: Optional[str] = None
+    site_address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    customer_phone: Optional[str] = None
+    customer_email: Optional[str] = None
+    customer_id: Optional[int] = None
+    created_at: Optional[str] = None  # ISO string from DB
+
+    class Config:
+        from_attributes = True  # pydantic v2: allow ORM object -> model
 
 
+# ---------- Routes ----------
 @router.post("", status_code=201)
-async def create_job(
-    payload: JobIn = Body(default=JobIn()),
-    session: AsyncSession = Depends(get_session),
-):
-    job = Job(
-        title=payload.title,
-        customer_name=payload.customer_name,
-        site_address=payload.site_address,
+async def create_job(payload: JobCreate, session: AsyncSession = Depends(get_session)):
+    """
+    Create a job. Accepts coords & contact fields so map markers can appear.
+    Returns: {"id": <new_job_id>}
+    """
+    stmt = (
+        insert(Job)
+        .values(
+            title=payload.title,
+            customer_name=payload.customer_name,
+            site_address=payload.site_address,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            customer_phone=payload.customer_phone,
+            customer_email=payload.customer_email,
+            customer_id=payload.customer_id,
+        )
+        .returning(Job.id)
     )
-    session.add(job)
+
+    result = await session.execute(stmt)
+    row = result.first()
+    if not row:
+        # Highly unlikely, but keeps the contract clean
+        await session.rollback()
+        raise HTTPException(status_code=500, detail="failed to create job")
+
+    (job_id,) = row
     await session.commit()
-    await session.refresh(job)
-    return {"id": job.id}
+    return {"id": job_id}
+
+
+@router.get("", response_model=List[JobOut])
+async def list_jobs(session: AsyncSession = Depends(get_session)):
+    """
+    Basic list for dashboard/dev panel.
+    """
+    q = select(Job).order_by(Job.created_at.asc())
+    res = await session.execute(q)
+    rows = res.scalars().all()
+    return rows
+
 

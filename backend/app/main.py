@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 # Routers (deduped + correctly named)
+from app.routers.map import router as map_router
 from app.routers.jobs import router as jobs_router
 from app.routers.phases import router as phases_router, jobs_router as jobs_phases_router
 from app.routers.files import router as files_router

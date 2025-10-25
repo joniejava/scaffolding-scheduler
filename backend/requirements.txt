@@ -37,3 +37,5 @@ websockets==15.0.1
 greenlet>=3.1.0
 python-multipart
 Pillow
+
+asyncpg>=0.30,<1
